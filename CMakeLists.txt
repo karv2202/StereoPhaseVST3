@@ -29,6 +29,7 @@ juce_add_plugin(StereoPhase
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
 )
+juce_generate_juce_header(StereoPhase)
 
 target_sources(StereoPhase PRIVATE
     Source/PluginProcessor.cpp
