@@ -4,16 +4,15 @@
 namespace
 {
     constexpr float maxDelayMs = 50.0f;
-    constexpr float meterDecay = 0.82f;
 
     float dbToGain (float db) noexcept
     {
         return juce::Decibels::decibelsToGain (db, -100.0f);
     }
 
-    void updatePeak (std::atomic<float>& meter, float peak) noexcept
+    void updatePeak (std::atomic<float>& meter, float peak, float decay) noexcept
     {
-        const float oldValue = meter.load (std::memory_order_relaxed) * meterDecay;
+        const float oldValue = meter.load (std::memory_order_relaxed) * decay;
         meter.store (juce::jmax (oldValue, peak), std::memory_order_relaxed);
     }
 }
@@ -50,6 +49,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout StereoPhaseAudioProcessor::c
     p.push_back (gain ("midGain", "Mid Gain", -60.0f, 12.0f));
     p.push_back (gain ("sideGain", "Side Gain", -60.0f, 12.0f));
     p.push_back (gain ("outputGain", "Output", -24.0f, 24.0f));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "meterSpeed", 1 },
+        "Meter Speed", NormalisableRange<float> (50.0f, 1000.0f, 10.0f, 0.5f), 300.0f, "ms"));
 
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "link", 1 }, "Link Delays", false));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "phaseLInvert", 1 }, "Invert L", false));
@@ -158,6 +159,7 @@ void StereoPhaseAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
     const float midDb    = parameters.getRawParameterValue ("midGain")->load();
     const float sideDb   = parameters.getRawParameterValue ("sideGain")->load();
     const float outputDb = parameters.getRawParameterValue ("outputGain")->load();
+    const float meterSpeedMs = parameters.getRawParameterValue ("meterSpeed")->load();
 
     const bool link = parameters.getRawParameterValue ("link")->load() >= 0.5f;
     const float midDelayMsValue = parameters.getRawParameterValue ("midDelay")->load();
@@ -220,10 +222,13 @@ void StereoPhaseAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
         peakR = juce::jmax (peakR, std::abs (right));
     }
 
-    updatePeak (midMeter, peakMid);
-    updatePeak (sideMeter, peakSide);
-    updatePeak (leftMeter, peakL);
-    updatePeak (rightMeter, peakR);
+    // Meter ballistics only: this does not alter the audio signal or report host latency.
+    const float blockSeconds = static_cast<float> (buffer.getNumSamples() / currentSampleRate);
+    const float meterDecay = std::exp (-blockSeconds / (meterSpeedMs * 0.001f));
+    updatePeak (midMeter, peakMid, meterDecay);
+    updatePeak (sideMeter, peakSide, meterDecay);
+    updatePeak (leftMeter, peakL, meterDecay);
+    updatePeak (rightMeter, peakR, meterDecay);
 }
 
 juce::AudioProcessorEditor* StereoPhaseAudioProcessor::createEditor()
