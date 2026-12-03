@@ -2,290 +2,215 @@
 
 namespace
 {
-    const juce::Colour background (0xff101318);
-    const juce::Colour panel (0xff171c24);
-    const juce::Colour panelBorder (0xff2c3542);
-    const juce::Colour textColour (0xffe7eef8);
-    const juce::Colour muted (0xff9aa9bc);
-    const juce::Colour blue (0xff35a8ff);
-    const juce::Colour lineColour (0xffa9bbd1);
+    const juce::Colour bg (0xff0d1016), panel (0xff11151d), border (0xff29313e);
+    const juce::Colour white (0xffdce5f5), muted (0xff9aa8bf), blue (0xff35a5ff), darkBlue (0xff123d70);
+    juce::String dbText (float v) { return juce::String (v, 1) + " dB"; }
 }
 
-StereoPhaseAudioProcessorEditor::LevelMeter::LevelMeter (juce::String name)
-    : title (std::move (name))
+StereoPhaseAudioProcessorEditor::Meter::Meter (juce::String name, bool stereoPair)
+    : caption (std::move (name)), pair (stereoPair) {}
+
+void StereoPhaseAudioProcessorEditor::Meter::setLevels (float a, float b)
 {
-}
-
-void StereoPhaseAudioProcessorEditor::LevelMeter::setLevel (float linearLevel)
-{
-    levelDb = juce::Decibels::gainToDecibels (linearLevel, -60.0f);
-    repaint();
-}
-
-void StereoPhaseAudioProcessorEditor::LevelMeter::paint (juce::Graphics& g)
-{
-    auto area = getLocalBounds();
-    g.setColour (textColour);
-    g.setFont (juce::Font (14.0f, juce::Font::bold));
-    g.drawFittedText (title, area.removeFromTop (25), juce::Justification::centred, 1);
-
-    auto bar = area.reduced (5, 4);
-    g.setColour (juce::Colour (0xff090d13));
-    g.fillRoundedRectangle (bar.toFloat(), 5.0f);
-    g.setColour (panelBorder);
-    g.drawRoundedRectangle (bar.toFloat(), 5.0f, 1.0f);
-
-    auto inner = bar.reduced (4, 4);
-    constexpr int segments = 30;
-    const float clamped = juce::jlimit (-30.0f, 0.0f, levelDb);
-    const int lit = juce::jlimit (0, segments,
-        static_cast<int> (std::round ((clamped + 30.0f) / 30.0f * segments)));
-    const float gap = 1.5f;
-    const float segmentHeight = (inner.getHeight() - gap * (segments - 1)) / static_cast<float> (segments);
-
-    for (int i = 0; i < segments; ++i)
+    const float na = juce::Decibels::gainToDecibels (a, -60.0f);
+    const float nb = juce::Decibels::gainToDecibels (b, -60.0f);
+    if (std::abs (na - levelA) > 0.25f || std::abs (nb - levelB) > 0.25f)
     {
-        const float y = static_cast<float> (inner.getBottom()) - (i + 1) * segmentHeight - i * gap;
-        juce::Rectangle<float> r (static_cast<float> (inner.getX()), y,
-                                  static_cast<float> (inner.getWidth()), segmentHeight);
-        g.setColour (i < lit ? blue : juce::Colour (0xff202a37));
-        g.fillRoundedRectangle (r, 1.0f);
+        levelA = na; levelB = nb; repaint();
     }
+}
 
-    g.setColour (muted);
-    g.setFont (juce::Font (10.5f));
-    g.drawText (juce::String (clamped, 1) + " dB", area.removeFromBottom (19),
-                juce::Justification::centred);
+void StereoPhaseAudioProcessorEditor::Meter::paint (juce::Graphics& g)
+{
+    auto b = getLocalBounds();
+    g.setColour (white);
+    g.setFont (juce::Font (15.0f, juce::Font::bold));
+    g.drawText (caption, b.removeFromTop (27), juce::Justification::centred);
+    auto frame = b.reduced (5, 2).toFloat();
+    g.setColour (juce::Colour (0xff080b11));
+    g.fillRoundedRectangle (frame, 9.0f);
+    g.setColour (border);
+    g.drawRoundedRectangle (frame, 9.0f, 1.3f);
+    auto inner = frame.reduced (9.0f, 9.0f);
+    const int bars = pair ? 2 : 1;
+    const float gap = pair ? 5.0f : 0.0f;
+    const float w = (inner.getWidth() - gap) / bars;
+    for (int i=0; i<bars; ++i)
+    {
+        auto r = juce::Rectangle<float>(inner.getX() + i*(w+gap), inner.getY(), w, inner.getHeight());
+        g.setColour (juce::Colour (0xff151d29));
+        g.fillRoundedRectangle (r, 3.0f);
+        const float db = juce::jlimit (-30.0f, 0.0f, i == 0 ? levelA : levelB);
+        const float h = r.getHeight() * (db + 30.0f) / 30.0f;
+        auto fill = r.withY (r.getBottom()-h).withHeight (h);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff48b5ff), fill.getX(), fill.getY(),
+                                                  juce::Colour (0xff1556a5), fill.getX(), fill.getBottom(), false));
+        g.fillRoundedRectangle (fill, 2.5f);
+        g.setColour (juce::Colour (0x223d526d));
+        for (int k=1;k<6;++k) g.drawHorizontalLine ((int)(r.getY()+r.getHeight()*k/6.0f), r.getX(), r.getRight());
+    }
 }
 
 StereoPhaseAudioProcessorEditor::StereoPhaseAudioProcessorEditor (StereoPhaseAudioProcessor& p)
     : AudioProcessorEditor (&p), processor (p)
 {
-    setSize (1200, 720);
-    setResizable (true, true);
-    setResizeLimits (900, 560, 1800, 1080);
+    setSize (960, 600);
+    setResizable (false, false);
 
-    setupKnob (inputGain, inputLabel, "INPUT");
-    setupKnob (monoDelay, monoDelayLabel, "MONO DELAY");
-    setupKnob (midGain, midGainLabel, "MID GAIN");
-    setupKnob (phaseLDelay, phaseLLabel, "PHASE L");
-    setupKnob (phaseRDelay, phaseRLabel, "PHASE R");
-    setupKnob (sideDelay, sideDelayLabel, "SIDE DELAY");
-    setupKnob (sideGain, sideGainLabel, "SIDE GAIN");
-    setupKnob (outputGain, outputLabel, "OUTPUT");
+    configureKnob (midGain, midGainName, "MID", "dB");
+    configureKnob (monoDelay, monoDelayName, "Delay", "ms");
+    configureKnob (phase, phaseName, "Phase", "°");
+    configureKnob (sideGain, sideGainName, "SIDE", "dB");
+    configureKnob (sideDelay, sideDelayName, "Delay", "ms");
+    configureKnob (mix, mixName, "Mix", "%");
+    configureKnob (outputGain, outputName, "Output", "dB");
 
-    auto& state = processor.parameters;
-    inputAttachment = std::make_unique<SliderAttachment> (state, "inputGain", inputGain);
-    monoDelayAttachment = std::make_unique<SliderAttachment> (state, "midDelay", monoDelay);
-    sideDelayAttachment = std::make_unique<SliderAttachment> (state, "sideDelay", sideDelay);
-    phaseLAttachment = std::make_unique<SliderAttachment> (state, "phaseLDelay", phaseLDelay);
-    phaseRAttachment = std::make_unique<SliderAttachment> (state, "phaseRDelay", phaseRDelay);
-    midGainAttachment = std::make_unique<SliderAttachment> (state, "midGain", midGain);
-    sideGainAttachment = std::make_unique<SliderAttachment> (state, "sideGain", sideGain);
-    outputAttachment = std::make_unique<SliderAttachment> (state, "outputGain", outputGain);
+    auto& s = processor.parameters;
+    midGainAttachment = std::make_unique<SliderAttachment>(s, "midGain", midGain);
+    monoDelayAttachment = std::make_unique<SliderAttachment>(s, "midDelay", monoDelay);
+    phaseAttachment = std::make_unique<SliderAttachment>(s, "phase", phase);
+    sideGainAttachment = std::make_unique<SliderAttachment>(s, "sideGain", sideGain);
+    sideDelayAttachment = std::make_unique<SliderAttachment>(s, "sideDelay", sideDelay);
+    mixAttachment = std::make_unique<SliderAttachment>(s, "mix", mix);
+    outputAttachment = std::make_unique<SliderAttachment>(s, "outputGain", outputGain);
+
+    configureButton (linkButton);
+    linkButton.setButtonText ("Link");
+    linkButton.setClickingTogglesState (true);
+    addAndMakeVisible (linkButton);
+    linkAttachment = std::make_unique<ButtonAttachment>(s, "link", linkButton);
+    monoDelay.onValueChange = [this] { updateLinkedDelay (true); };
+    sideDelay.onValueChange = [this] { updateLinkedDelay (false); };
 
     meterSpeed.setSliderStyle (juce::Slider::LinearHorizontal);
-    meterSpeed.setTextBoxStyle (juce::Slider::TextBoxRight, false, 62, 22);
     meterSpeed.setRange (50.0, 1000.0, 10.0);
-    meterSpeed.setSkewFactorFromMidPoint (300.0);
+    meterSpeed.setValue (300.0);
+    meterSpeed.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     meterSpeed.setColour (juce::Slider::trackColourId, blue);
-    meterSpeed.setColour (juce::Slider::thumbColourId, textColour);
-    meterSpeed.setColour (juce::Slider::textBoxTextColourId, textColour);
-    meterSpeed.setColour (juce::Slider::textBoxBackgroundColourId, background);
-    meterSpeed.setColour (juce::Slider::textBoxOutlineColourId, panelBorder);
-    meterSpeed.setTextValueSuffix (" ms");
+    meterSpeed.setColour (juce::Slider::thumbColourId, white);
     addAndMakeVisible (meterSpeed);
-    addAndMakeVisible (meterSpeedLabel);
-    meterSpeedLabel.setText ("METER SPEED", juce::dontSendNotification);
-    meterSpeedLabel.setColour (juce::Label::textColourId, textColour);
-    meterSpeedLabel.setFont (juce::Font (13.0f, juce::Font::bold));
-    meterSpeedLabel.setJustificationType (juce::Justification::centredLeft);
-    meterSpeedAttachment = std::make_unique<SliderAttachment> (state, "meterSpeed", meterSpeed);
-
-    setupToggle (linkButton, "LINK");
-    setupToggle (invertLButton, "INV L");
-    setupToggle (invertRButton, "INV R");
-    linkAttachment = std::make_unique<ButtonAttachment> (state, "link", linkButton);
-    invertLAttachment = std::make_unique<ButtonAttachment> (state, "phaseLInvert", invertLButton);
-    invertRAttachment = std::make_unique<ButtonAttachment> (state, "phaseRInvert", invertRButton);
-
-    monoDelay.onValueChange = [this] { if (! syncingLink) syncLinkedDelays (true); };
-    sideDelay.onValueChange = [this] { if (! syncingLink) syncLinkedDelays (false); };
-    linkButton.onStateChange = [this]
-    {
-        if (linkButton.getToggleState())
-        {
-            syncingLink = true;
-            sideDelay.setValue (monoDelay.getValue(), juce::sendNotificationSync);
-            syncingLink = false;
-        }
-    };
 
     addAndMakeVisible (midMeter);
     addAndMakeVisible (sideMeter);
-    addAndMakeVisible (leftMeter);
-    addAndMakeVisible (rightMeter);
-    startTimerHz (30);
+    addAndMakeVisible (stereoMeter);
+    startTimerHz (24);
 }
 
-void StereoPhaseAudioProcessorEditor::setupKnob (juce::Slider& slider, juce::Label& label, const juce::String& name)
+void StereoPhaseAudioProcessorEditor::configureKnob (juce::Slider& s, juce::Label& l,
+                                                       const juce::String& name, const juce::String& suffix)
 {
-    addAndMakeVisible (slider);
-    addAndMakeVisible (label);
-    label.setText (name, juce::dontSendNotification);
-    label.setJustificationType (juce::Justification::centred);
-    label.setColour (juce::Label::textColourId, textColour);
-    label.setFont (juce::Font (12.5f, juce::Font::bold));
-
-    slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 76, 20);
-    slider.setColour (juce::Slider::rotarySliderFillColourId, blue);
-    slider.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff354354));
-    slider.setColour (juce::Slider::thumbColourId, textColour);
-    slider.setColour (juce::Slider::textBoxTextColourId, textColour);
-    slider.setColour (juce::Slider::textBoxBackgroundColourId, background);
-    slider.setColour (juce::Slider::textBoxOutlineColourId, panelBorder);
+    addAndMakeVisible (s); addAndMakeVisible (l);
+    l.setText (name, juce::dontSendNotification);
+    l.setJustificationType (juce::Justification::centred);
+    l.setColour (juce::Label::textColourId, white);
+    l.setFont (juce::Font (15.0f, juce::Font::bold));
+    s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 78, 22);
+    s.setTextValueSuffix (" " + suffix);
+    s.setColour (juce::Slider::rotarySliderFillColourId, blue);
+    s.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff303b4b));
+    s.setColour (juce::Slider::thumbColourId, white);
+    s.setColour (juce::Slider::textBoxTextColourId, muted);
+    s.setColour (juce::Slider::textBoxBackgroundColourId, bg);
+    s.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    s.setLookAndFeel (nullptr);
 }
 
-void StereoPhaseAudioProcessorEditor::setupToggle (juce::ToggleButton& button, const juce::String& name)
+void StereoPhaseAudioProcessorEditor::configureButton (juce::TextButton& b)
 {
-    addAndMakeVisible (button);
-    button.setButtonText (name);
-    button.setColour (juce::ToggleButton::textColourId, textColour);
-    button.setColour (juce::ToggleButton::tickColourId, blue);
-    button.setColour (juce::ToggleButton::tickDisabledColourId, muted);
+    addAndMakeVisible (b);
+    b.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff171e29));
+    b.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff173f69));
+    b.setColour (juce::TextButton::textColourOffId, white);
+    b.setColour (juce::TextButton::textColourOnId, blue);
 }
 
-void StereoPhaseAudioProcessorEditor::syncLinkedDelays (bool sourceIsMid)
+void StereoPhaseAudioProcessorEditor::updateLinkedDelay (bool fromMid)
 {
-    if (! linkButton.getToggleState())
-        return;
-    syncingLink = true;
-    if (sourceIsMid)
-        sideDelay.setValue (monoDelay.getValue(), juce::sendNotificationSync);
-    else
-        monoDelay.setValue (sideDelay.getValue(), juce::sendNotificationSync);
-    syncingLink = false;
+    if (! linkButton.getToggleState() || syncing) return;
+    syncing = true;
+    if (fromMid) sideDelay.setValue (monoDelay.getValue(), juce::sendNotificationSync);
+    else monoDelay.setValue (sideDelay.getValue(), juce::sendNotificationSync);
+    syncing = false;
 }
 
 void StereoPhaseAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (background);
-    auto b = getLocalBounds().toFloat();
-    const float sx = b.getWidth() / 1200.0f;
-    const float sy = b.getHeight() / 720.0f;
-    auto rect = [sx, sy] (float x, float y, float w, float h)
-    {
-        return juce::Rectangle<float> (x * sx, y * sy, w * sx, h * sy);
-    };
+    g.fillAll (bg);
+    auto b = getLocalBounds().toFloat().reduced (7.0f);
+    g.setColour (panel); g.fillRoundedRectangle (b, 15.0f);
+    g.setColour (border); g.drawRoundedRectangle (b, 15.0f, 1.4f);
 
-    g.setColour (panel);
-    g.fillRoundedRectangle (rect (12, 12, 1176, 696), 13.0f);
-    g.setColour (panelBorder);
-    g.drawRoundedRectangle (rect (12, 12, 1176, 696), 13.0f, 1.2f);
-
-    g.setColour (textColour);
-    g.setFont (juce::Font (27.0f));
-    g.drawText ("〰  Stereo Phase", rect (38, 23, 420, 52).toNearestInt(), juce::Justification::centredLeft);
-    g.setColour (panelBorder);
-    g.drawLine (24.0f * sx, 88.0f * sy, 1176.0f * sx, 88.0f * sy, 1.0f);
-    g.drawLine (24.0f * sx, 624.0f * sy, 1176.0f * sx, 624.0f * sy, 1.0f);
-
-    // Flat, thin signal-flow lines; no textures or animated graphics.
-    g.setColour (lineColour);
-    auto line = [&] (float x1, float y1, float x2, float y2)
-    {
-        g.drawLine (x1 * sx, y1 * sy, x2 * sx, y2 * sy, 1.8f);
-    };
-    line (126, 350, 158, 350);
-    line (158, 350, 158, 225); line (158, 350, 158, 475);
-    line (158, 225, 188, 225); line (158, 475, 188, 475);
-    line (540, 225, 760, 225); line (720, 475, 760, 475);
-    line (760, 225, 760, 350); line (760, 475, 760, 350);
-    line (760, 350, 820, 350); line (900, 350, 950, 350);
-
+    // Header
     g.setColour (blue);
-    g.fillEllipse (154.0f * sx, 346.0f * sy, 8.0f * sx, 8.0f * sy);
-    g.setColour (muted);
-    g.setFont (juce::Font (13.0f));
-    g.drawText ("IN", rect (58, 310, 50, 24).toNearestInt(), juce::Justification::centred);
-    g.drawText ("STEREO", rect (1040, 125, 110, 24).toNearestInt(), juce::Justification::centred);
-    g.drawText ("L", rect (1050, 151, 42, 20).toNearestInt(), juce::Justification::centred);
-    g.drawText ("R", rect (1100, 151, 42, 20).toNearestInt(), juce::Justification::centred);
+    juce::Path logo; logo.startNewSubPath (30, 42); logo.cubicTo (50, 10, 65, 10, 83, 42);
+    logo.cubicTo (100, 70, 116, 70, 136, 42); g.strokePath (logo, juce::PathStrokeType (3.2f));
+    juce::Path logo2; logo2.startNewSubPath (30, 52); logo2.cubicTo (50, 25, 65, 25, 83, 52);
+    logo2.cubicTo (100, 78, 116, 78, 136, 52); g.strokePath (logo2, juce::PathStrokeType (2.2f));
+    g.setColour (white); g.setFont (juce::Font (29.0f));
+    g.drawText ("Stereo Phase", 155, 18, 330, 52, juce::Justification::centredLeft);
+    g.setColour (border); g.drawHorizontalLine (88, 8, 952);
 
-    // MID and SIDE processing zones.
-    g.setColour (panelBorder);
-    g.drawRoundedRectangle (rect (188, 145, 352, 170), 12.0f, 1.1f);
-    g.drawRoundedRectangle (rect (188, 365, 532, 220), 12.0f, 1.1f);
-    g.setColour (textColour);
-    g.setFont (juce::Font (17.0f, juce::Font::bold));
-    g.drawText ("MID", rect (205, 151, 310, 24).toNearestInt(), juce::Justification::centred);
-    g.drawText ("SIDE", rect (205, 371, 490, 24).toNearestInt(), juce::Justification::centred);
+    // Signal-flow split and merge.
+    g.setColour (juce::Colour (0xffc6d3e6));
+    g.drawLine (52, 302, 90, 302, 2.2f);
+    g.drawLine (90, 302, 90, 205, 2.2f); g.drawLine (90, 302, 90, 398, 2.2f);
+    g.drawLine (90, 205, 142, 205, 2.2f); g.drawLine (90, 398, 142, 398, 2.2f);
+    g.drawLine (465, 205, 510, 205, 2.2f); g.drawLine (465, 398, 510, 398, 2.2f);
+    g.drawLine (510, 205, 510, 398, 2.2f);
+    g.drawLine (510, 302, 565, 302, 2.2f);
+    g.drawLine (705, 302, 748, 302, 2.2f);
+    g.fillEllipse (503, 295, 14, 14);
+    g.drawLine (25, 302, 25, 302, 2.0f);
+    g.setColour (white); g.setFont (juce::Font (16.0f));
+    g.drawText ("In", 18, 265, 42, 24, juce::Justification::centred);
+    g.setColour (juce::Colour (0xffc6d3e6)); g.drawEllipse (18, 291, 25, 25, 2.0f);
 
-    g.setColour (panelBorder);
-    line (365, 185, 365, 295);
-    line (330, 410, 330, 565);
-    line (465, 410, 465, 565);
+    // Meter scale labels.
+    g.setColour (muted); g.setFont (juce::Font (13.0f));
+    const int ys[] = { 159, 219, 279, 339, 399, 459 };
+    const char* labels[] = { "0", "-6", "-12", "-18", "-24", "-30" };
+    for (int i=0;i<6;++i) g.drawText (labels[i], 920, ys[i], 32, 18, juce::Justification::centredLeft);
 
-    g.setColour (muted);
-    g.setFont (juce::Font (11.5f));
-    g.drawText ("PARALLEL PHASE / DELAY", rect (205, 590, 510, 20).toNearestInt(),
-                juce::Justification::centred);
-    g.drawText ("-30", rect (1124, 570, 42, 18).toNearestInt(), juce::Justification::centredRight);
-    g.drawText ("-24", rect (1124, 500, 42, 18).toNearestInt(), juce::Justification::centredRight);
-    g.drawText ("-18", rect (1124, 430, 42, 18).toNearestInt(), juce::Justification::centredRight);
-    g.drawText ("-12", rect (1124, 360, 42, 18).toNearestInt(), juce::Justification::centredRight);
-    g.drawText ("-6", rect (1124, 290, 42, 18).toNearestInt(), juce::Justification::centredRight);
-    g.drawText ("0", rect (1124, 220, 42, 18).toNearestInt(), juce::Justification::centredRight);
+    // Footer separators and meter speed label/value.
+    g.setColour (border); g.drawHorizontalLine (520, 8, 952);
+    g.setColour (muted); g.setFont (juce::Font (15.0f));
+    g.drawText ("Meter Speed", 72, 543, 135, 28, juce::Justification::centredLeft);
+    g.drawText (juce::String ((int) meterSpeed.getValue()) + " ms", 350, 543, 85, 28, juce::Justification::centredLeft);
+    g.drawText ("Output", 700, 543, 80, 28, juce::Justification::centredRight);
 }
 
 void StereoPhaseAudioProcessorEditor::resized()
 {
-    const float sx = getWidth() / 1200.0f;
-    const float sy = getHeight() / 720.0f;
-    auto place = [sx, sy] (juce::Component& c, int x, int y, int w, int h)
-    {
-        c.setBounds (juce::roundToInt (x * sx), juce::roundToInt (y * sy),
-                     juce::roundToInt (w * sx), juce::roundToInt (h * sy));
-    };
+    // Fixed compact canvas; all controls are placed on the approved 16:10 composition.
+    midGainName.setBounds (155, 130, 130, 25); midGain.setBounds (155, 155, 130, 112);
+    monoDelayName.setBounds (335, 140, 120, 22); monoDelay.setBounds (345, 163, 100, 95);
 
-    place (inputLabel, 48, 335, 75, 22);
-    place (inputGain, 35, 355, 100, 125);
+    phaseName.setBounds (165, 365, 100, 22); phase.setBounds (165, 386, 100, 93);
+    sideGainName.setBounds (275, 365, 110, 22); sideGain.setBounds (275, 386, 110, 93);
+    sideDelayName.setBounds (390, 365, 100, 22); sideDelay.setBounds (395, 386, 90, 93);
 
-    place (midGainLabel, 205, 185, 145, 20);
-    place (midGain, 215, 205, 125, 100);
-    place (monoDelayLabel, 380, 185, 145, 20);
-    place (monoDelay, 390, 205, 125, 100);
+    mixName.setBounds (575, 230, 120, 24); mix.setBounds (570, 254, 130, 125);
+    midMeter.setBounds (750, 110, 62, 385);
+    sideMeter.setBounds (825, 110, 62, 385);
+    stereoMeter.setBounds (900, 110, 62, 385);
 
-    // The parallel SIDE controls retain the independent L/R phase-delay and polarity controls.
-    place (phaseLLabel, 198, 408, 125, 20);
-    place (phaseLDelay, 205, 430, 112, 95);
-    place (invertLButton, 218, 530, 88, 24);
-    place (phaseRLabel, 335, 408, 125, 20);
-    place (phaseRDelay, 342, 430, 112, 95);
-    place (invertRButton, 354, 530, 88, 24);
-    place (sideDelayLabel, 470, 408, 112, 20);
-    place (sideDelay, 470, 430, 112, 95);
-    place (sideGainLabel, 590, 408, 112, 20);
-    place (sideGain, 590, 430, 112, 95);
-
-    place (linkButton, 610, 650, 105, 30);
-    place (outputLabel, 790, 650, 82, 24);
-    place (outputGain, 870, 630, 100, 78);
-
-    place (midMeter, 970, 175, 48, 420);
-    place (sideMeter, 1020, 175, 48, 420);
-    place (leftMeter, 1070, 175, 38, 420);
-    place (rightMeter, 1110, 175, 38, 420);
-
-    place (meterSpeedLabel, 55, 652, 115, 25);
-    place (meterSpeed, 170, 650, 370, 30);
+    meterSpeed.setBounds (205, 548, 145, 20);
+    linkButton.setBounds (490, 540, 110, 38);
+    outputName.setBounds (700, 540, 85, 28);
+    outputGain.setBounds (790, 530, 105, 65);
 }
 
 void StereoPhaseAudioProcessorEditor::timerCallback()
 {
-    midMeter.setLevel (processor.getMidMeter());
-    sideMeter.setLevel (processor.getSideMeter());
-    leftMeter.setLevel (processor.getLeftMeter());
-    rightMeter.setLevel (processor.getRightMeter());
+    const float speed = (float) meterSpeed.getValue();
+    const float coeff = std::exp (-1000.0f / (speed * 24.0f));
+    auto smooth = [coeff] (float oldV, float newV) { return newV > oldV ? newV : coeff * oldV + (1.0f-coeff) * newV; };
+    smoothMid = smooth (smoothMid, processor.getMidMeter());
+    smoothSide = smooth (smoothSide, processor.getSideMeter());
+    smoothL = smooth (smoothL, processor.getLeftMeter());
+    smoothR = smooth (smoothR, processor.getRightMeter());
+    midMeter.setLevels (smoothMid);
+    sideMeter.setLevels (smoothSide);
+    stereoMeter.setLevels (smoothL, smoothR);
 }
