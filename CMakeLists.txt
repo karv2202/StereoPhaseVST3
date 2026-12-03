@@ -14,9 +14,9 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(JUCE)
 
 juce_add_plugin(StereoPhase
-    COMPANY_NAME "IndependentAudioTools"
-    BUNDLE_ID "com.independentaudiotools.stereophase"
-    PLUGIN_MANUFACTURER_CODE InAu
+    COMPANY_NAME "KARV"
+    BUNDLE_ID "com.karv.stereophase"
+    PLUGIN_MANUFACTURER_CODE KARV
     PLUGIN_CODE StPh
     PRODUCT_NAME "Stereo Phase"
     DESCRIPTION "Parallel mono-to-stereo phase and delay processor"

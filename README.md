@@ -67,3 +67,14 @@ cmake --build build --config Release --target StereoPhase_VST3
 ## Licencia
 
 JUCE se obtiene desde su repositorio oficial y está sujeto a sus propios términos de licencia. Revisa las condiciones vigentes de JUCE antes de distribuir comercialmente el plugin.
+
+
+## KARV Stereo Phase UI revision
+The editor uses a fixed 960 x 600 layout based on the approved blue reference.
+The visible controls are Mid Gain, Mono Delay, Phase, Side Gain, Side Delay,
+Mix, Output, Meter Speed and Link. The three meter groups are MID, SIDE and
+STEREO (independent L/R bars). The plugin manufacturer metadata is KARV.
+
+The single Phase parameter maps 0–180 degrees to a relative L/R time offset
+referenced to 1 kHz (0–0.5 ms). This is a practical delay-based phase offset,
+not a frequency-independent phase rotator. Mix controls the Side contribution.
